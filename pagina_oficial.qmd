@@ -1,0 +1,168 @@
+---
+title: "Statthon da XLII SEST: Análise de Mortes Violentas em Manaus"
+author: "Comitê Organizador da XLII Semana de Estatística/UFAM"
+format: 
+  html:
+    theme: cosmo
+    toc: true
+    toc-title: "Navegação"
+    embed-resources: true
+editor: visual
+---
+
+## Bem-vindo ao Statthon da XLII SEST!
+
+Seja bem-vindo à página oficial do **Statthon**, a maratona de dados da XLII Semana de Estatística! O objetivo desta competição é aplicar seus conhecimentos em análise de dados, estatística e visualização para extrair *insights* valiosos a partir de dados reais de mortalidade.
+
+Prepare suas ferramentas, pois o desafio será analisar as dinâmicas das mortes por causas violentas na cidade de Manaus.
+
+------------------------------------------------------------------------
+
+### 1. Sobre o Sistema de Informação sobre Mortalidade (SIM)
+
+Os dados utilizados nesta competição são uma amostra real do **Sistema de Informações sobre Mortalidade (SIM)**, gerenciado pelo Ministério da Saúde do Brasil através do SUS.
+
+O SIM foi criado em 1975 para coletar e consolidar dados de mortalidade de todo o país a partir das Declarações de Óbito (DO). Ele é uma das principais fontes de informação sobre a saúde da população brasileira, permitindo:
+
+-   Monitorar o perfil de mortalidade do país, estados e municípios.
+-   Analisar tendências de doenças, acidentes e violência.
+-   Subsidiar o planejamento de políticas públicas de saúde e segurança.
+-   Apoiar a pesquisa científica na área da saúde.
+
+Os dados do SIM são essenciais para entender as causas de morte e os fatores demográficos associados a elas, como idade, sexo e raça/cor.
+
+------------------------------------------------------------------------
+
+### 2. O Desafio
+
+O objetivo central do **Statthon** é que os competidores realizem uma análise aprofundada sobre as **mortes por agressão (homicídios)** na cidade de **Manaus**, utilizando o banco de dados fornecido.
+
+As equipes deverão usar técnicas estatísticas e de visualização de dados para explorar e apresentar inferências sobre o perfil dessas mortes, considerando sua evolução ao longo do tempo e a relação com as variáveis demográficas: **sexo, idade e raça/cor**.
+
+------------------------------------------------------------------------
+
+### 3. Sobre o Banco de Dados
+
+O banco de dados a ser utilizado contém um subconjunto de registros de óbitos. Abaixo estão as descrições das principais variáveis de interesse para este desafio.
+
+| Nome da Variável | Descrição | Codificação / Valores |
+|:-----------------------|:-----------------------|:-----------------------|
+| **DTOBITO** | Data em que ocorreu o óbito. | `ddmmaaaa` (dia, mês, ano) |
+| **IDADE** | Idade do falecido. | Formato especial: `AXX`, onde `A=4` indica anos e `XX` é a idade. Ex: `425` = 25 anos. |
+| **SEXO** | Sexo biológico do falecido. | `1`: Masculino; `2`: Feminino. |
+| **RACACOR** | Raça ou cor autodeclarada. | `1`: Branca; `2`: Preta; `3`: Amarela; `4`: Parda; `5`: Indígena. |
+| **CAUSABAS** | Causa básica do óbito, codificada segundo a CID-10. | Códigos alfanuméricos. As agressões estão no intervalo **X85 a Y09**. |
+| **CODMUNOCOR** | Código do município de ocorrência do óbito. | Manaus é codificado como `130260`. |
+
+------------------------------------------------------------------------
+
+### 4. Primeiros Passos com R
+
+Para ajudar os competidores a começarem, fornecemos abaixo um script básico em R para carregar, filtrar e tratar os dados iniciais.
+
+```{r setup, message=FALSE, warning=FALSE}
+# Carregando pacotes essenciais para a análise
+# Se não os tiver, instale com: install.packages(c("tidyverse", "lubridate"))
+library(tidyverse)
+library(lubridate)
+```
+
+#### Carregando e Filtrando os Dados
+
+O código abaixo lê o banco de dados e realiza a filtragem inicial para isolar apenas os registros de interesse: mortes por agressão em Manaus.
+
+```{r data_load_filter, message=FALSE, warning=FALSE}
+# Carregar o banco de dados
+library(gsheet)
+url <- 'https://docs.google.com/spreadsheets/d/1OkY8M8EvO3RD1AVpzz-jimINhC4yvHaDkNdudrhW9Hs/edit?usp=sharing'
+dados_brutos <- gsheet2tbl(url)
+
+# Definindo o intervalo de códigos CID-10 para agressões (homicídios)
+codigos_agressao <- paste0("X", 85:99)
+codigos_agressao <- c(codigos_agressao, paste0("Y0", 0:9))
+
+# Filtrando e limpando os dados
+mortes_manaus <- dados_brutos %>%
+  # 1. Filtrar óbitos ocorridos em Manaus (código 130260)
+  filter(CODMUNOCOR == 130260) %>%
+  # 2. Filtrar apenas as causas básicas que são agressões
+  filter(substr(CAUSABAS, 1, 3) %in% codigos_agressao)
+
+# Visualizando as primeiras linhas do dataset filtrado
+head(mortes_manaus)
+```
+
+#### Tratamento das Variáveis
+
+As variáveis vêm codificadas. O script a seguir decodifica as variáveis de data, idade, sexo e raça/cor para torná-las mais fáceis de analisar.
+
+```{r data_transformation}
+# Função para decodificar a variável IDADE
+decodificar_idade <- function(idade_cod) {
+  # A idade em anos começa com o dígito 4. Ex: 425 -> 25 anos
+  # Outros prefixos (1=min, 2=h, 3=d) serão considerados como idade < 1 ano (0).
+  idade_str <- as.character(idade_cod)
+  ifelse(
+    substr(idade_str, 1, 1) == "4",
+    as.numeric(substr(idade_str, 2, 3)),
+    0 
+  )
+}
+
+# Aplicando as transformações
+mortes_manaus_tratado <- mortes_manaus %>%
+  mutate(
+    # Converter data do óbito para o formato de data
+    data_obito = dmy(DTOBITO),
+    
+    # Decodificar idade para anos
+    idade_anos = decodificar_idade(IDADE),
+    
+    # Decodificar sexo para fator com rótulos
+    sexo = factor(SEXO, 
+                  levels = c(1, 2), 
+                  labels = c("Masculino", "Feminino")),
+    
+    # Decodificar raça/cor para fator com rótulos
+    raca_cor = factor(RACACOR, 
+                    levels = c(1, 2, 3, 4, 5), 
+                    labels = c("Branca", "Preta", "Amarela", "Parda", "Indígena")),
+    
+    # Extrair o ano do óbito para análises temporais
+    ano_obito = year(data_obito)
+  ) %>%
+  # Selecionar as colunas de interesse
+  select(data_obito, ano_obito, idade_anos, sexo, raca_cor, causa_bas = CAUSABAS)
+
+# Visualizar o resultado final
+glimpse(mortes_manaus_tratado)
+```
+
+#### Exemplo de Visualização Inicial
+
+Com os dados tratados, podemos criar uma primeira visualização, como a contagem de mortes por agressão ao longo dos anos.
+
+```{r initial_plot}
+mortes_manaus_tratado %>%
+  filter(!is.na(ano_obito)) %>% # Remover datas que não puderam ser convertidas
+  count(ano_obito) %>%
+  ggplot(aes(x = ano_obito, y = n)) +
+  geom_line(color = "#0072B2", size = 1) +
+  geom_point(color = "#0072B2", size = 2) +
+  labs(
+    title = "Evolução das Mortes por Agressão em Manaus",
+    subtitle = "Dados do Sistema de Informação sobre Mortalidade (SIM)",
+    x = "Ano do Óbito",
+    y = "Número de Óbitos Registrados"
+  ) +
+  theme_minimal() +
+  scale_x_continuous(breaks = scales::pretty_breaks(n = 10))
+```
+
+------------------------------------------------------------------------
+
+### 5. Avaliação
+
+-   **Os trabalhos serão apresentados no dia 23/10/2025, a partir das 15h, durante a XLII Semena de Estatística da UFAM.**
+
+-   **Boa sorte a todos os competidores!**
